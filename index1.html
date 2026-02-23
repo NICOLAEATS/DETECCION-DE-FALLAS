@@ -1,0 +1,270 @@
+  <!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sistema de Gestión de Incidencias</title>
+    
+    <style>
+        body {
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            background-color: #f4f7f6;
+            color: #333;
+            margin: 0;
+            padding: 20px;
+            display: flex;
+            justify-content: center;
+        }
+        .container {
+            background-color: white;
+            padding: 30px;
+            border-radius: 8px;
+            box-shadow: 0 4px 12px rgba(0,0,0,0.15);
+            width: 100%;
+            max-width: 600px;
+        }
+        .form-group { margin-bottom: 15px; }
+        
+        /* ISO 25010 - USABILIDAD (Reconocimiento): Etiquetas claras para cada input */
+        label { display: block; font-weight: bold; margin-bottom: 5px; color: #555; }
+        
+        input[type="text"], input[type="number"], select, textarea {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box; 
+            font-family: inherit;
+        }
+        
+        .btn { padding: 10px 15px; border: none; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .btn-primary { background-color: #007bff; color: white; width: 100%; font-size: 16px; margin-top: 10px;}
+        .btn-primary:hover { background-color: #0056b3; }
+        .btn-danger { background-color: #dc3545; color: white; padding: 6px 12px; margin-left: 5px; font-size: 14px;}
+        .btn-warning { background-color: #ffc107; color: black; padding: 6px 12px; font-size: 14px;}
+        
+        .incidencia-card {
+            border-left: 5px solid #007bff;
+            background-color: #f9f9f9;
+            padding: 15px;
+            margin-bottom: 12px;
+            border-radius: 4px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+        
+        /* ISO 25010 - USABILIDAD (Operabilidad y Feedback): Mensajes de estado claros */
+        .alerta { padding: 12px; border-radius: 4px; margin-bottom: 15px; display: none; font-weight: bold; }
+        .alerta-exito { background-color: #d4edda; color: #155724; border: 1px solid #c3e6cb; }
+        .alerta-error { background-color: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h1 style="text-align: center; color: #2c3e50;">Sistema de Incidencias</h1>
+
+    <div id="mensaje-error" class="alerta alerta-error"></div>
+    <div id="mensaje-exito" class="alerta alerta-exito"></div>
+
+    <div class="form-group">
+        <label for="nombre">Nombre del Reportante:</label>
+        <input type="text" id="nombre" placeholder="Ej. Juan Pérez">
+    </div>
+
+    <div class="form-group">
+        <label for="tipo">Tipo de Incidencia:</label>
+        <select id="tipo">
+            <option value="">Seleccione una opción...</option>
+            <option value="Error">Error - Fallo en el sistema</option>
+            <option value="Falla">Falla - Interrupción del servicio</option>
+            <option value="Problema">Problema - Dificultad general</option>
+        </select>
+    </div>
+
+    <div class="form-group">
+        <label for="descripcion">Descripción detallada:</label>
+        <textarea id="descripcion" rows="3" placeholder="Describa la incidencia aquí..."></textarea>
+    </div>
+
+    <div class="form-group">
+        <label for="prioridad">Prioridad (1 = Baja, 10 = Muy Alta):</label>
+        <input type="number" id="prioridad" min="1" max="10" placeholder="Ej. 5">
+    </div>
+
+    <input type="hidden" id="editando-id" value="">
+
+    <button class="btn btn-primary" onclick="guardar()">Guardar Incidencia</button>
+
+    <hr style="margin: 30px 0; border: 0; border-top: 1px solid #eee;">
+
+    <h3 style="color: #2c3e50;">Registros Activos:</h3>
+    <div id="resultado">
+        </div>
+</div>
+
+<script>
+// ISO 25010 - MANTENIBILIDAD / FIABILIDAD: Almacenamiento persistente usando localStorage.
+let datos = JSON.parse(localStorage.getItem('incidencias_db')) || [];
+
+// Renderizar al cargar la página
+mostrar();
+
+function guardar() {
+    // ISO 25010 - FIABILIDAD (Madurez): Validación limpiando espacios en blanco (trim)
+    let nombre = document.getElementById("nombre").value.trim();
+    let tipo = document.getElementById("tipo").value;
+    let descripcion = document.getElementById("descripcion").value.trim();
+    let prioridadRaw = document.getElementById("prioridad").value;
+    let editandoId = document.getElementById("editando-id").value;
+
+    // ISO 25010 - ADECUACIÓN FUNCIONAL: Validación estricta de campos obligatorios
+    if (!nombre || !tipo || !descripcion || !prioridadRaw) {
+        mostrarError("Por favor, complete todos los campos obligatorios.");
+        return;
+    }
+
+    // ISO 25010 - FIABILIDAD: Control de tipo de datos (evita textos y números negativos)
+    let prioridad = parseInt(prioridadRaw);
+    if (isNaN(prioridad) || prioridad < 1 || prioridad > 10) {
+        mostrarError("La prioridad debe ser un número válido entre 1 y 10.");
+        return;
+    }
+
+    if (editandoId) {
+        // ISO 25010 - ADECUACIÓN FUNCIONAL: Capacidad de editar registros existentes
+        let index = datos.findIndex(item => item.id === editandoId);
+        if (index !== -1) {
+            datos[index] = { id: editandoId, nombre, tipo, descripcion, prioridad };
+            mostrarExito("Incidencia actualizada correctamente.");
+        }
+    } else {
+        // Crear nuevo registro con ID único
+        let registro = {
+            id: Date.now().toString(),
+            nombre: nombre,
+            tipo: tipo,
+            descripcion: descripcion,
+            prioridad: prioridad
+        };
+        datos.push(registro);
+        mostrarExito("Incidencia guardada correctamente.");
+    }
+
+    // Persistir datos
+    guardarEnLocalStorage();
+    limpiarFormulario();
+    mostrar();
+}
+
+function mostrar() {
+    let contenedor = document.getElementById("resultado");
+    contenedor.innerHTML = ""; 
+
+    if (datos.length === 0) {
+        contenedor.innerHTML = "<p style='text-align:center; color:#777;'>No hay incidencias registradas.</p>";
+        return;
+    }
+
+    // ISO 25010 - USABILIDAD / ADECUACIÓN FUNCIONAL: Ordenamiento automático por prioridad (mayor a menor)
+    let datosOrdenados = [...datos].sort((a, b) => b.prioridad - a.prioridad);
+
+    datosOrdenados.forEach(item => {
+        // ISO 25010 - SEGURIDAD: Prevención de Inyección HTML (XSS).
+        // Evitamos concatenar strings en innerHTML y usamos creación de nodos de texto seguros.
+        let card = document.createElement("div");
+        card.className = "incidencia-card";
+        
+        // Color de borde dinámico según prioridad para mejor usabilidad visual
+        if(item.prioridad >= 8) card.style.borderLeftColor = "#dc3545"; // Rojo (Alta)
+        else if (item.prioridad >= 5) card.style.borderLeftColor = "#ffc107"; // Amarillo (Media)
+
+        let titulo = document.createElement("h4");
+        titulo.style.margin = "0 0 10px 0";
+        titulo.textContent = `${item.tipo} - Prioridad: ${item.prioridad}`;
+        
+        let pNombre = document.createElement("div");
+        pNombre.style.marginBottom = "5px";
+        pNombre.textContent = `Reporta: ${item.nombre}`;
+
+        let pDesc = document.createElement("div");
+        pDesc.style.marginBottom = "15px";
+        pDesc.textContent = `Descripción: ${item.descripcion}`;
+
+        // ISO 25010 - ADECUACIÓN FUNCIONAL: Botones de control (Editar / Eliminar)
+        let contBotones = document.createElement("div");
+
+        let btnEditar = document.createElement("button");
+        btnEditar.textContent = "✎ Editar";
+        btnEditar.className = "btn btn-warning";
+        btnEditar.onclick = () => cargarParaEditar(item.id);
+
+        let btnEliminar = document.createElement("button");
+        btnEliminar.textContent = "🗑 Eliminar";
+        btnEliminar.className = "btn btn-danger";
+        btnEliminar.onclick = () => eliminar(item.id);
+
+        contBotones.appendChild(btnEditar);
+        contBotones.appendChild(btnEliminar);
+
+        // Construcción segura del DOM
+        card.appendChild(titulo);
+        card.appendChild(pNombre);
+        card.appendChild(pDesc);
+        card.appendChild(contBotones);
+
+        contenedor.appendChild(card);
+    });
+}
+
+function eliminar(id) {
+    if(confirm("¿Estás seguro de que deseas eliminar esta incidencia permanentemente?")) {
+        datos = datos.filter(item => item.id !== id);
+        guardarEnLocalStorage();
+        mostrar();
+        mostrarExito("Registro eliminado con éxito.");
+    }
+}
+
+function cargarParaEditar(id) {
+    let registro = datos.find(item => item.id === id);
+    if (registro) {
+        document.getElementById("nombre").value = registro.nombre;
+        document.getElementById("tipo").value = registro.tipo;
+        document.getElementById("descripcion").value = registro.descripcion;
+        document.getElementById("prioridad").value = registro.prioridad;
+        document.getElementById("editando-id").value = registro.id;
+        window.scrollTo({ top: 0, behavior: 'smooth' }); // Usabilidad: animar scroll
+    }
+}
+
+function guardarEnLocalStorage() {
+    localStorage.setItem('incidencias_db', JSON.stringify(datos));
+}
+
+function limpiarFormulario() {
+    document.getElementById("nombre").value = "";
+    document.getElementById("tipo").value = "";
+    document.getElementById("descripcion").value = "";
+    document.getElementById("prioridad").value = "";
+    document.getElementById("editando-id").value = "";
+}
+
+function mostrarError(mensaje) {
+    let divError = document.getElementById("mensaje-error");
+    divError.textContent = "⚠️ " + mensaje;
+    divError.style.display = "block";
+    document.getElementById("mensaje-exito").style.display = "none";
+}
+
+function mostrarExito(mensaje) {
+    let divExito = document.getElementById("mensaje-exito");
+    divExito.textContent = "✅ " + mensaje;
+    divExito.style.display = "block";
+    document.getElementById("mensaje-error").style.display = "none";
+    
+    setTimeout(() => { divExito.style.display = "none"; }, 3000);
+}
+
+</script>
+</body>
+</html>
